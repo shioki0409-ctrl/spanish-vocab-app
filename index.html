@@ -1,0 +1,685 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>スペイン語・英語 単語帳</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<style>
+  :root {
+    --bg: #f5f3ef;
+    --card-bg: #ffffff;
+    --accent: #c05746;
+    --accent-dark: #9c4436;
+    --text: #2b2620;
+    --muted: #8a8177;
+    --border: #e4dfd6;
+    --card-back: #2b2620;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    position: sticky;
+    top: 0;
+    background: var(--bg);
+    padding: 14px 16px 10px;
+    border-bottom: 1px solid var(--border);
+    z-index: 10;
+  }
+  h1 {
+    font-size: 18px;
+    margin: 0 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .count-badge {
+    font-size: 12px;
+    font-weight: normal;
+    color: var(--muted);
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 2px 10px;
+  }
+  .search-row {
+    display: flex;
+    gap: 8px;
+  }
+  .search-row input[type="search"] {
+    flex: 1;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    font-size: 15px;
+    background: var(--card-bg);
+    color: var(--text);
+  }
+  .icon-btn {
+    border: 1px solid var(--border);
+    background: var(--card-bg);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 14px;
+    cursor: pointer;
+    white-space: nowrap;
+    color: var(--text);
+  }
+  .icon-btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: white;
+  }
+  .toolbar {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .toolbar .spacer { flex: 1; }
+  .direction-toggle {
+    font-size: 13px;
+    color: var(--muted);
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  main {
+    padding: 16px;
+    max-width: 900px;
+    margin: 0 auto;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 14px;
+  }
+  .card {
+    perspective: 1000px;
+    height: 130px;
+  }
+  .card-inner {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transition: transform 0.5s;
+    transform-style: preserve-3d;
+    cursor: pointer;
+  }
+  .card.flipped .card-inner {
+    transform: rotateY(180deg);
+  }
+  .card-face {
+    position: absolute;
+    inset: 0;
+    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    backface-visibility: hidden;
+    padding: 10px;
+    text-align: center;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  }
+  .card-face.front {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+  }
+  .card-face.back {
+    background: var(--card-back);
+    color: #fff;
+    transform: rotateY(180deg);
+  }
+  .card-word {
+    font-size: 18px;
+    font-weight: 600;
+  }
+  .card-lang {
+    font-size: 11px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-top: 4px;
+  }
+  .card-face.back .card-lang { color: #cbb; }
+  .card-actions {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: flex;
+    gap: 4px;
+  }
+  .card-actions button {
+    border: none;
+    background: rgba(0,0,0,0.06);
+    border-radius: 6px;
+    width: 22px;
+    height: 22px;
+    font-size: 12px;
+    cursor: pointer;
+    line-height: 1;
+  }
+  .empty-state {
+    text-align: center;
+    color: var(--muted);
+    padding: 60px 20px;
+  }
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.45);
+    display: none;
+    align-items: flex-start;
+    justify-content: center;
+    z-index: 100;
+    padding: 20px;
+    overflow-y: auto;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: var(--card-bg);
+    border-radius: 14px;
+    padding: 20px;
+    max-width: 560px;
+    width: 100%;
+    margin-top: 30px;
+  }
+  .modal h2 {
+    margin-top: 0;
+    font-size: 16px;
+  }
+  .modal label {
+    display: block;
+    font-size: 13px;
+    color: var(--muted);
+    margin: 12px 0 4px;
+  }
+  .modal input[type="text"], .modal textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 14px;
+    font-family: inherit;
+  }
+  .modal textarea { min-height: 90px; resize: vertical; }
+  .modal-close {
+    float: right;
+    border: none;
+    background: none;
+    font-size: 18px;
+    cursor: pointer;
+    color: var(--muted);
+  }
+  .modal-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 16px;
+    justify-content: flex-end;
+  }
+  .ocr-preview img {
+    max-width: 100%;
+    max-height: 220px;
+    border-radius: 8px;
+    margin-top: 8px;
+    border: 1px solid var(--border);
+  }
+  .ocr-status {
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 8px;
+  }
+  .progress-bar {
+    height: 6px;
+    background: var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    margin-top: 6px;
+  }
+  .progress-bar-fill {
+    height: 100%;
+    background: var(--accent);
+    width: 0%;
+    transition: width 0.2s;
+  }
+  table.parse-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 10px;
+    font-size: 13px;
+  }
+  table.parse-table th {
+    text-align: left;
+    color: var(--muted);
+    font-weight: normal;
+    padding: 4px 4px;
+  }
+  table.parse-table td {
+    padding: 3px 4px;
+  }
+  table.parse-table input {
+    width: 100%;
+    padding: 5px 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 13px;
+  }
+  table.parse-table .row-del {
+    border: none;
+    background: none;
+    color: var(--accent);
+    cursor: pointer;
+    font-size: 14px;
+  }
+  .swap-btn {
+    font-size: 12px;
+    color: var(--accent-dark);
+    background: none;
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    padding: 4px 8px;
+    cursor: pointer;
+  }
+  .hint {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 6px;
+  }
+  .file-row {
+    display: flex;
+    gap: 8px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>単語帳 <span class="count-badge" id="countBadge">0語</span></h1>
+  <div class="search-row">
+    <input type="search" id="searchInput" placeholder="検索(スペイン語 / 英語)" autocomplete="off">
+  </div>
+  <div class="toolbar">
+    <button class="icon-btn primary" id="openPhotoBtn">📷 写真から取り込み</button>
+    <button class="icon-btn" id="openAddBtn">＋ 手入力で追加</button>
+    <div class="spacer"></div>
+    <div class="direction-toggle">
+      表面:
+      <select id="frontLangSelect">
+        <option value="es">スペイン語</option>
+        <option value="en">英語</option>
+      </select>
+    </div>
+    <button class="icon-btn" id="exportBtn">エクスポート</button>
+    <button class="icon-btn" id="importBtn">インポート</button>
+    <input type="file" id="importFile" accept="application/json" style="display:none">
+  </div>
+</header>
+
+<main>
+  <div class="grid" id="cardGrid"></div>
+  <div class="empty-state" id="emptyState" style="display:none;">
+    まだ単語がありません。<br>「📷 写真から取り込み」か「＋ 手入力で追加」で登録してください。
+  </div>
+</main>
+
+<!-- 手入力モーダル -->
+<div class="modal-overlay" id="addModalOverlay">
+  <div class="modal">
+    <button class="modal-close" data-close="addModalOverlay">✕</button>
+    <h2>単語を追加</h2>
+    <label>スペイン語</label>
+    <input type="text" id="addEsInput" placeholder="例: perro">
+    <label>英語</label>
+    <input type="text" id="addEnInput" placeholder="例: dog">
+    <div class="modal-actions">
+      <button class="icon-btn" data-close="addModalOverlay">キャンセル</button>
+      <button class="icon-btn primary" id="addSaveBtn">追加</button>
+    </div>
+  </div>
+</div>
+
+<!-- 写真取り込みモーダル -->
+<div class="modal-overlay" id="photoModalOverlay">
+  <div class="modal">
+    <button class="modal-close" data-close="photoModalOverlay">✕</button>
+    <h2>写真から単語を取り込み</h2>
+    <div class="file-row">
+      <input type="file" id="photoInput" accept="image/*" capture="environment">
+    </div>
+    <div class="ocr-preview" id="ocrPreview"></div>
+    <button class="icon-btn primary" id="runOcrBtn" style="margin-top:10px;" disabled>文字を読み取る</button>
+    <div class="ocr-status" id="ocrStatus"></div>
+    <div class="progress-bar" id="progressBar" style="display:none;"><div class="progress-bar-fill" id="progressBarFill"></div></div>
+
+    <div id="parseSection" style="display:none;">
+      <label style="margin-top:16px;">読み取ったテキスト(必要に応じて修正してから「行を解析」)</label>
+      <textarea id="ocrTextArea"></textarea>
+      <div style="display:flex; gap:8px; margin-top:6px;">
+        <button class="icon-btn" id="reparseBtn">行を解析して表にする</button>
+        <button class="swap-btn" id="swapColsBtn">左右を入れ替え</button>
+      </div>
+      <div class="hint">1行に「スペイン語 と 英語」が区切り文字(タブ / " - " / ":" / "=" / 連続スペース)で並んでいる想定です。うまく分かれない行は表で手動修正してください。</div>
+      <table class="parse-table" id="parseTable">
+        <thead><tr><th>スペイン語</th><th>英語</th><th></th></tr></thead>
+        <tbody id="parseTableBody"></tbody>
+      </table>
+    </div>
+
+    <div class="modal-actions">
+      <button class="icon-btn" data-close="photoModalOverlay">閉じる</button>
+      <button class="icon-btn primary" id="importParsedBtn" style="display:none;">この内容を単語帳に追加</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const STORAGE_KEY = 'vocab_es_en_v1';
+  let words = loadWords();
+  let parsedRows = [];
+
+  function loadWords() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveWords() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(words));
+  }
+
+  function normalize(str) {
+    return (str || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .trim();
+  }
+
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  // ---- rendering ----
+  const cardGrid = document.getElementById('cardGrid');
+  const emptyState = document.getElementById('emptyState');
+  const countBadge = document.getElementById('countBadge');
+  const searchInput = document.getElementById('searchInput');
+  const frontLangSelect = document.getElementById('frontLangSelect');
+
+  function render() {
+    const q = normalize(searchInput.value);
+    const frontLang = frontLangSelect.value; // 'es' or 'en'
+    const filtered = q
+      ? words.filter(w => normalize(w.es).includes(q) || normalize(w.en).includes(q))
+      : words;
+
+    countBadge.textContent = words.length + '語' + (q ? `(検索結果 ${filtered.length})` : '');
+    cardGrid.innerHTML = '';
+
+    if (filtered.length === 0) {
+      emptyState.style.display = 'block';
+      emptyState.textContent = words.length === 0
+        ? 'まだ単語がありません。「📷 写真から取り込み」か「＋ 手入力で追加」で登録してください。'
+        : '検索に一致する単語が見つかりません。';
+      return;
+    }
+    emptyState.style.display = 'none';
+
+    filtered.forEach(w => {
+      const front = frontLang === 'es' ? w.es : w.en;
+      const back = frontLang === 'es' ? w.en : w.es;
+      const frontLabel = frontLang === 'es' ? 'ES' : 'EN';
+      const backLabel = frontLang === 'es' ? 'EN' : 'ES';
+
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `
+        <div class="card-inner">
+          <div class="card-face front">
+            <div class="card-actions">
+              <button data-action="delete" title="削除">🗑</button>
+            </div>
+            <div class="card-word">${escapeHtml(front)}</div>
+            <div class="card-lang">${frontLabel}</div>
+          </div>
+          <div class="card-face back">
+            <div class="card-word">${escapeHtml(back)}</div>
+            <div class="card-lang">${backLabel}</div>
+          </div>
+        </div>
+      `;
+      card.querySelector('.card-inner').addEventListener('click', (e) => {
+        if (e.target.closest('[data-action]')) return;
+        card.classList.toggle('flipped');
+      });
+      card.querySelector('[data-action="delete"]').addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (confirm(`「${w.es} / ${w.en}」を削除しますか?`)) {
+          words = words.filter(x => x.id !== w.id);
+          saveWords();
+          render();
+        }
+      });
+      cardGrid.appendChild(card);
+    });
+  }
+
+  function escapeHtml(s) {
+    return (s || '').replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  searchInput.addEventListener('input', render);
+  frontLangSelect.addEventListener('change', render);
+
+  // ---- modal helpers ----
+  document.querySelectorAll('[data-close]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.getElementById(btn.dataset.close).classList.remove('open');
+    });
+  });
+
+  // ---- manual add ----
+  const addModalOverlay = document.getElementById('addModalOverlay');
+  document.getElementById('openAddBtn').addEventListener('click', () => {
+    document.getElementById('addEsInput').value = '';
+    document.getElementById('addEnInput').value = '';
+    addModalOverlay.classList.add('open');
+  });
+  document.getElementById('addSaveBtn').addEventListener('click', () => {
+    const es = document.getElementById('addEsInput').value.trim();
+    const en = document.getElementById('addEnInput').value.trim();
+    if (!es && !en) return;
+    words.push({ id: uid(), es, en, createdAt: Date.now() });
+    saveWords();
+    render();
+    addModalOverlay.classList.remove('open');
+  });
+
+  // ---- export / import ----
+  document.getElementById('exportBtn').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(words, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'vocab_es_en.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+  const importFile = document.getElementById('importFile');
+  document.getElementById('importBtn').addEventListener('click', () => importFile.click());
+  importFile.addEventListener('change', () => {
+    const file = importFile.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        if (!Array.isArray(data)) throw new Error('invalid');
+        const incoming = data.map(d => ({
+          id: d.id || uid(),
+          es: d.es || '',
+          en: d.en || '',
+          createdAt: d.createdAt || Date.now()
+        }));
+        words = words.concat(incoming);
+        saveWords();
+        render();
+        alert(`${incoming.length}件を読み込みました。`);
+      } catch (e) {
+        alert('JSONファイルの読み込みに失敗しました。');
+      }
+      importFile.value = '';
+    };
+    reader.readAsText(file);
+  });
+
+  // ---- photo / OCR ----
+  const photoModalOverlay = document.getElementById('photoModalOverlay');
+  const photoInput = document.getElementById('photoInput');
+  const ocrPreview = document.getElementById('ocrPreview');
+  const runOcrBtn = document.getElementById('runOcrBtn');
+  const ocrStatus = document.getElementById('ocrStatus');
+  const progressBar = document.getElementById('progressBar');
+  const progressBarFill = document.getElementById('progressBarFill');
+  const parseSection = document.getElementById('parseSection');
+  const ocrTextArea = document.getElementById('ocrTextArea');
+  const parseTableBody = document.getElementById('parseTableBody');
+  const importParsedBtn = document.getElementById('importParsedBtn');
+  let selectedImageDataUrl = null;
+
+  document.getElementById('openPhotoBtn').addEventListener('click', () => {
+    photoInput.value = '';
+    ocrPreview.innerHTML = '';
+    ocrStatus.textContent = '';
+    progressBar.style.display = 'none';
+    parseSection.style.display = 'none';
+    importParsedBtn.style.display = 'none';
+    runOcrBtn.disabled = true;
+    selectedImageDataUrl = null;
+    photoModalOverlay.classList.add('open');
+  });
+
+  photoInput.addEventListener('change', () => {
+    const file = photoInput.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      selectedImageDataUrl = reader.result;
+      ocrPreview.innerHTML = `<img src="${selectedImageDataUrl}" alt="preview">`;
+      runOcrBtn.disabled = false;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  runOcrBtn.addEventListener('click', async () => {
+    if (!selectedImageDataUrl) return;
+    runOcrBtn.disabled = true;
+    ocrStatus.textContent = '読み取り中... (初回はモデルのダウンロードで時間がかかります)';
+    progressBar.style.display = 'block';
+    progressBarFill.style.width = '0%';
+    try {
+      const result = await Tesseract.recognize(selectedImageDataUrl, 'spa+eng', {
+        logger: (m) => {
+          if (m.status && typeof m.progress === 'number') {
+            ocrStatus.textContent = `${m.status} ${(m.progress * 100).toFixed(0)}%`;
+            progressBarFill.style.width = (m.progress * 100) + '%';
+          }
+        }
+      });
+      ocrTextArea.value = result.data.text.trim();
+      ocrStatus.textContent = '読み取り完了。下のテキストを確認・修正してください。';
+      parseSection.style.display = 'block';
+      importParsedBtn.style.display = 'inline-block';
+      parseLines();
+    } catch (e) {
+      ocrStatus.textContent = '読み取りに失敗しました: ' + e.message;
+    } finally {
+      runOcrBtn.disabled = false;
+      progressBar.style.display = 'none';
+    }
+  });
+
+  function splitLine(line) {
+    const seps = [/\t+/, /\s+-\s+/, /\s+–\s+/, /\s*:\s*/, /\s*=\s*/, /\s{2,}/];
+    for (const sep of seps) {
+      const parts = line.split(sep);
+      if (parts.length === 2 && parts[0].trim() && parts[1].trim()) {
+        return [parts[0].trim(), parts[1].trim()];
+      }
+    }
+    return [line.trim(), ''];
+  }
+
+  function parseLines() {
+    const lines = ocrTextArea.value.split('\n').map(l => l.trim()).filter(Boolean);
+    parsedRows = lines.map(line => {
+      const [a, b] = splitLine(line);
+      return { es: a, en: b };
+    });
+    renderParseTable();
+  }
+
+  function renderParseTable() {
+    parseTableBody.innerHTML = '';
+    parsedRows.forEach((row, idx) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><input type="text" value="${escapeHtml(row.es)}" data-idx="${idx}" data-field="es"></td>
+        <td><input type="text" value="${escapeHtml(row.en)}" data-idx="${idx}" data-field="en"></td>
+        <td><button class="row-del" data-idx="${idx}">✕</button></td>
+      `;
+      parseTableBody.appendChild(tr);
+    });
+    parseTableBody.querySelectorAll('input').forEach(input => {
+      input.addEventListener('input', () => {
+        const idx = Number(input.dataset.idx);
+        parsedRows[idx][input.dataset.field] = input.value;
+      });
+    });
+    parseTableBody.querySelectorAll('.row-del').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.idx);
+        parsedRows.splice(idx, 1);
+        renderParseTable();
+      });
+    });
+  }
+
+  document.getElementById('reparseBtn').addEventListener('click', parseLines);
+  document.getElementById('swapColsBtn').addEventListener('click', () => {
+    parsedRows = parsedRows.map(r => ({ es: r.en, en: r.es }));
+    renderParseTable();
+  });
+
+  importParsedBtn.addEventListener('click', () => {
+    const valid = parsedRows.filter(r => r.es.trim() || r.en.trim());
+    if (valid.length === 0) {
+      alert('登録できる行がありません。');
+      return;
+    }
+    valid.forEach(r => {
+      words.push({ id: uid(), es: r.es.trim(), en: r.en.trim(), createdAt: Date.now() });
+    });
+    saveWords();
+    render();
+    photoModalOverlay.classList.remove('open');
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
