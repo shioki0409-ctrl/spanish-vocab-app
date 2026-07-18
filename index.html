@@ -4,7 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>スペイン語・英語 単語帳</title>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <style>
   :root {
     --bg: #f5f3ef;
@@ -74,6 +73,10 @@
     background: var(--accent);
     border-color: var(--accent);
     color: white;
+  }
+  .icon-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
   .toolbar {
     display: flex;
@@ -201,7 +204,7 @@
     color: var(--muted);
     margin: 12px 0 4px;
   }
-  .modal input[type="text"], .modal textarea {
+  .modal input[type="text"], .modal textarea, .modal select {
     width: 100%;
     padding: 8px 10px;
     border: 1px solid var(--border);
@@ -224,7 +227,8 @@
     margin-top: 16px;
     justify-content: flex-end;
   }
-  .ocr-preview img {
+  .ocr-preview img, .ocr-preview canvas {
+    display: block;
     max-width: 100%;
     max-height: 220px;
     border-radius: 8px;
@@ -235,6 +239,7 @@
     font-size: 13px;
     color: var(--muted);
     margin-top: 8px;
+    white-space: pre-line;
   }
   .progress-bar {
     height: 6px;
@@ -296,6 +301,41 @@
     display: flex;
     gap: 8px;
   }
+  .ocr-controls {
+    margin-top: 12px;
+    padding: 10px;
+    background: var(--bg);
+    border-radius: 10px;
+    border: 1px solid var(--border);
+  }
+  .control-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  .control-row:last-child { margin-bottom: 0; }
+  .control-row .small-btn {
+    border: 1px solid var(--border);
+    background: var(--card-bg);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .control-row input[type="range"] {
+    flex: 1;
+    min-width: 100px;
+  }
+  .checkbox-label {
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+  .checkbox-label input { margin: 0; }
 </style>
 </head>
 <body>
@@ -306,7 +346,8 @@
     <input type="search" id="searchInput" placeholder="検索(スペイン語 / 英語)" autocomplete="off">
   </div>
   <div class="toolbar">
-    <button class="icon-btn primary" id="openPhotoBtn">📷 写真から取り込み</button>
+    <button class="icon-btn primary" id="openPhotoBtn">📷 写真 / PDFから取り込み</button>
+    <button class="icon-btn" id="openAnkiBtn">🗂 Ankiから読込</button>
     <button class="icon-btn" id="openAddBtn">＋ 手入力で追加</button>
     <div class="spacer"></div>
     <div class="direction-toggle">
@@ -325,7 +366,7 @@
 <main>
   <div class="grid" id="cardGrid"></div>
   <div class="empty-state" id="emptyState" style="display:none;">
-    まだ単語がありません。<br>「📷 写真から取り込み」か「＋ 手入力で追加」で登録してください。
+    まだ単語がありません。「📷 写真 / PDFから取り込み」「🗂 Ankiから読込」「＋ 手入力で追加」のいずれかで登録してください。
   </div>
 </main>
 
@@ -345,15 +386,41 @@
   </div>
 </div>
 
-<!-- 写真取り込みモーダル -->
+<!-- 写真 / PDF取り込みモーダル -->
 <div class="modal-overlay" id="photoModalOverlay">
   <div class="modal">
     <button class="modal-close" data-close="photoModalOverlay">✕</button>
-    <h2>写真から単語を取り込み</h2>
+    <h2>写真 / PDFから単語を取り込み</h2>
     <div class="file-row">
-      <input type="file" id="photoInput" accept="image/*" capture="environment">
+      <input type="file" id="photoInput" accept="image/*,application/pdf" capture="environment">
     </div>
+    <div class="hint" id="fileTypeHint"></div>
     <div class="ocr-preview" id="ocrPreview"></div>
+
+    <div class="ocr-controls" id="ocrControls" style="display:none;">
+      <div class="control-row">
+        <button class="small-btn" id="rotateLeftBtn" type="button">⟲ 左に90°回転</button>
+        <button class="small-btn" id="rotateRightBtn" type="button">⟳ 右に90°回転</button>
+      </div>
+      <div class="control-row">
+        <label class="checkbox-label"><input type="checkbox" id="binarizeCheckbox" checked> 白黒化してコントラスト強調</label>
+        <label class="checkbox-label"><input type="checkbox" id="upscaleCheckbox" checked> 画像を2倍に拡大して読み取る</label>
+      </div>
+      <div class="control-row">
+        <span style="font-size:13px; color:var(--muted); white-space:nowrap;">しきい値: <span id="thresholdValueLabel">自動</span></span>
+        <input type="range" id="thresholdSlider" min="0" max="255" value="128">
+        <button class="small-btn" id="autoThresholdBtn" type="button">自動に戻す</button>
+      </div>
+      <div class="control-row">
+        <span style="font-size:13px; color:var(--muted); white-space:nowrap;">レイアウト:</span>
+        <select id="psmSelect" style="width:auto; flex:1;">
+          <option value="">自動(推奨)</option>
+          <option value="4">1列に並んだ単語リスト</option>
+          <option value="11">まばらに散らばった単語</option>
+        </select>
+      </div>
+    </div>
+
     <button class="icon-btn primary" id="runOcrBtn" style="margin-top:10px;" disabled>文字を読み取る</button>
     <div class="ocr-status" id="ocrStatus"></div>
     <div class="progress-bar" id="progressBar" style="display:none;"><div class="progress-bar-fill" id="progressBarFill"></div></div>
@@ -379,11 +446,44 @@
   </div>
 </div>
 
+<!-- Anki取り込みモーダル -->
+<div class="modal-overlay" id="ankiModalOverlay">
+  <div class="modal">
+    <button class="modal-close" data-close="ankiModalOverlay">✕</button>
+    <h2>Ankiデータから読み込み</h2>
+    <div class="hint" style="margin-top:0;">
+      Ankiの書き出しファイル(.apkg / .txt / .csv)を選んでください。.apkgは「デッキ」を右クリック→書き出し→「Anki Deck Package」、.txt/.csvは「Notes in Plain Text」で書き出したものが使えます。
+      (新しいAnkiの.apkgは内部形式が非対応の場合があります。うまく読めないときは.txt書き出しをお試しください)
+    </div>
+    <div class="file-row" style="margin-top:10px;">
+      <input type="file" id="ankiFileInput" accept=".apkg,.txt,.csv">
+    </div>
+    <div class="ocr-status" id="ankiStatus"></div>
+    <div class="progress-bar" id="ankiProgressBar" style="display:none;"><div class="progress-bar-fill" id="ankiProgressBarFill"></div></div>
+
+    <div id="ankiParseSection" style="display:none;">
+      <div style="display:flex; gap:8px; margin-top:10px; align-items:center;">
+        <span class="hint" style="margin:0;" id="ankiRowCountLabel"></span>
+        <div class="spacer" style="flex:1;"></div>
+        <button class="swap-btn" id="ankiSwapColsBtn">左右を入れ替え</button>
+      </div>
+      <table class="parse-table" id="ankiParseTable">
+        <thead><tr><th>スペイン語</th><th>英語</th><th></th></tr></thead>
+        <tbody id="ankiParseTableBody"></tbody>
+      </table>
+    </div>
+
+    <div class="modal-actions">
+      <button class="icon-btn" data-close="ankiModalOverlay">閉じる</button>
+      <button class="icon-btn primary" id="importAnkiParsedBtn" style="display:none;">この内容を単語帳に追加</button>
+    </div>
+  </div>
+</div>
+
 <script>
 (function () {
   const STORAGE_KEY = 'vocab_es_en_v1';
   let words = loadWords();
-  let parsedRows = [];
 
   function loadWords() {
     try {
@@ -410,6 +510,41 @@
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   }
 
+  function escapeHtml(s) {
+    return (s || '').replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  // ---- lazy library loading ----
+  const _loadedScripts = {};
+  function loadScript(src) {
+    if (_loadedScripts[src]) return _loadedScripts[src];
+    _loadedScripts[src] = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = () => reject(new Error('ライブラリの読み込みに失敗しました: ' + src));
+      document.head.appendChild(s);
+    });
+    return _loadedScripts[src];
+  }
+  async function ensureTesseract() {
+    if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+  }
+  async function ensurePdfJs() {
+    if (!window.pdfjsLib) {
+      await loadScript('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js');
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+    }
+  }
+  async function ensureJSZip() {
+    if (!window.JSZip) await loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
+  }
+  async function ensureSqlJs() {
+    if (!window.initSqlJs) await loadScript('https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/sql-wasm.js');
+  }
+
   // ---- rendering ----
   const cardGrid = document.getElementById('cardGrid');
   const emptyState = document.getElementById('emptyState');
@@ -430,7 +565,7 @@
     if (filtered.length === 0) {
       emptyState.style.display = 'block';
       emptyState.textContent = words.length === 0
-        ? 'まだ単語がありません。「📷 写真から取り込み」か「＋ 手入力で追加」で登録してください。'
+        ? 'まだ単語がありません。「📷 写真 / PDFから取り込み」「🗂 Ankiから読込」「＋ 手入力で追加」のいずれかで登録してください。'
         : '検索に一致する単語が見つかりません。';
       return;
     }
@@ -475,12 +610,6 @@
     });
   }
 
-  function escapeHtml(s) {
-    return (s || '').replace(/[&<>"']/g, c => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-    }[c]));
-  }
-
   searchInput.addEventListener('input', render);
   frontLangSelect.addEventListener('change', render);
 
@@ -508,7 +637,7 @@
     addModalOverlay.classList.remove('open');
   });
 
-  // ---- export / import ----
+  // ---- export / import (JSON) ----
   document.getElementById('exportBtn').addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(words, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -546,71 +675,32 @@
     reader.readAsText(file);
   });
 
-  // ---- photo / OCR ----
-  const photoModalOverlay = document.getElementById('photoModalOverlay');
-  const photoInput = document.getElementById('photoInput');
-  const ocrPreview = document.getElementById('ocrPreview');
-  const runOcrBtn = document.getElementById('runOcrBtn');
-  const ocrStatus = document.getElementById('ocrStatus');
-  const progressBar = document.getElementById('progressBar');
-  const progressBarFill = document.getElementById('progressBarFill');
-  const parseSection = document.getElementById('parseSection');
-  const ocrTextArea = document.getElementById('ocrTextArea');
-  const parseTableBody = document.getElementById('parseTableBody');
-  const importParsedBtn = document.getElementById('importParsedBtn');
-  let selectedImageDataUrl = null;
-
-  document.getElementById('openPhotoBtn').addEventListener('click', () => {
-    photoInput.value = '';
-    ocrPreview.innerHTML = '';
-    ocrStatus.textContent = '';
-    progressBar.style.display = 'none';
-    parseSection.style.display = 'none';
-    importParsedBtn.style.display = 'none';
-    runOcrBtn.disabled = true;
-    selectedImageDataUrl = null;
-    photoModalOverlay.classList.add('open');
-  });
-
-  photoInput.addEventListener('change', () => {
-    const file = photoInput.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      selectedImageDataUrl = reader.result;
-      ocrPreview.innerHTML = `<img src="${selectedImageDataUrl}" alt="preview">`;
-      runOcrBtn.disabled = false;
-    };
-    reader.readAsDataURL(file);
-  });
-
-  runOcrBtn.addEventListener('click', async () => {
-    if (!selectedImageDataUrl) return;
-    runOcrBtn.disabled = true;
-    ocrStatus.textContent = '読み取り中... (初回はモデルのダウンロードで時間がかかります)';
-    progressBar.style.display = 'block';
-    progressBarFill.style.width = '0%';
-    try {
-      const result = await Tesseract.recognize(selectedImageDataUrl, 'spa+eng', {
-        logger: (m) => {
-          if (m.status && typeof m.progress === 'number') {
-            ocrStatus.textContent = `${m.status} ${(m.progress * 100).toFixed(0)}%`;
-            progressBarFill.style.width = (m.progress * 100) + '%';
-          }
-        }
+  // ---- shared: editable parse table ----
+  function renderParseTableInto(rows, tbody) {
+    tbody.innerHTML = '';
+    rows.forEach((row, idx) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><input type="text" value="${escapeHtml(row.es)}" data-idx="${idx}" data-field="es"></td>
+        <td><input type="text" value="${escapeHtml(row.en)}" data-idx="${idx}" data-field="en"></td>
+        <td><button class="row-del" data-idx="${idx}">✕</button></td>
+      `;
+      tbody.appendChild(tr);
+    });
+    tbody.querySelectorAll('input').forEach(input => {
+      input.addEventListener('input', () => {
+        const idx = Number(input.dataset.idx);
+        rows[idx][input.dataset.field] = input.value;
       });
-      ocrTextArea.value = result.data.text.trim();
-      ocrStatus.textContent = '読み取り完了。下のテキストを確認・修正してください。';
-      parseSection.style.display = 'block';
-      importParsedBtn.style.display = 'inline-block';
-      parseLines();
-    } catch (e) {
-      ocrStatus.textContent = '読み取りに失敗しました: ' + e.message;
-    } finally {
-      runOcrBtn.disabled = false;
-      progressBar.style.display = 'none';
-    }
-  });
+    });
+    tbody.querySelectorAll('.row-del').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.idx);
+        rows.splice(idx, 1);
+        renderParseTableInto(rows, tbody);
+      });
+    });
+  }
 
   function splitLine(line) {
     const seps = [/\t+/, /\s+-\s+/, /\s+–\s+/, /\s*:\s*/, /\s*=\s*/, /\s{2,}/];
@@ -623,45 +713,336 @@
     return [line.trim(), ''];
   }
 
+  // ---- image preprocessing (grayscale + Otsu binarization + rotate + upscale) ----
+  function computeOtsuThreshold(gray, w, h) {
+    const hist = new Array(256).fill(0);
+    for (let i = 0; i < gray.length; i++) hist[gray[i]]++;
+    const total = w * h;
+    let sum = 0;
+    for (let i = 0; i < 256; i++) sum += i * hist[i];
+    let sumB = 0, wB = 0, maxVar = 0, threshold = 128;
+    for (let i = 0; i < 256; i++) {
+      wB += hist[i];
+      if (wB === 0) continue;
+      const wF = total - wB;
+      if (wF === 0) break;
+      sumB += i * hist[i];
+      const mB = sumB / wB;
+      const mF = (sum - sumB) / wF;
+      const between = wB * wF * (mB - mF) * (mB - mF);
+      if (between > maxVar) { maxVar = between; threshold = i; }
+    }
+    return threshold;
+  }
+
+  function buildProcessedCanvas(imgSource, opts) {
+    const rotationDeg = opts.rotationDeg || 0;
+    const upscale = !!opts.upscale;
+    const binarize = !!opts.binarize;
+    const threshold = opts.threshold; // number or 'auto'
+
+    const srcW = imgSource.naturalWidth || imgSource.width;
+    const srcH = imgSource.naturalHeight || imgSource.height;
+    const rot = ((rotationDeg % 360) + 360) % 360;
+    const swap = rot === 90 || rot === 270;
+    const scale = upscale ? 2 : 1;
+    const outW = Math.round((swap ? srcH : srcW) * scale);
+    const outH = Math.round((swap ? srcW : srcH) * scale);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    ctx.save();
+    ctx.translate(outW / 2, outH / 2);
+    ctx.rotate(rot * Math.PI / 180);
+    ctx.drawImage(imgSource, -srcW * scale / 2, -srcH * scale / 2, srcW * scale, srcH * scale);
+    ctx.restore();
+
+    if (!binarize) return { canvas, usedThreshold: null };
+
+    const imageData = ctx.getImageData(0, 0, outW, outH);
+    const data = imageData.data;
+    const gray = new Uint8ClampedArray(outW * outH);
+    for (let i = 0, j = 0; i < data.length; i += 4, j++) {
+      gray[j] = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) | 0;
+    }
+    const th = threshold === 'auto' || threshold == null ? computeOtsuThreshold(gray, outW, outH) : threshold;
+    for (let i = 0, j = 0; i < data.length; i += 4, j++) {
+      const v = gray[j] > th ? 255 : 0;
+      data[i] = data[i + 1] = data[i + 2] = v;
+    }
+    ctx.putImageData(imageData, 0, 0);
+    return { canvas, usedThreshold: th };
+  }
+
+  // ---- OCR runner (shared by photo + PDF fallback) ----
+  async function runOcrBatch(sources, opts) {
+    await ensureTesseract();
+    const onProgress = opts && opts.onProgress;
+    const psm = opts && opts.psm;
+    const worker = await Tesseract.createWorker('spa+eng', 1, {
+      logger: onProgress
+    });
+    if (psm) {
+      await worker.setParameters({ tessedit_pageseg_mode: psm });
+    }
+    const texts = [];
+    for (let i = 0; i < sources.length; i++) {
+      if (sources.length > 1 && onProgress) {
+        onProgress({ status: `ページ ${i + 1}/${sources.length} を読み取り中`, progress: 0 });
+      }
+      const { data } = await worker.recognize(sources[i]);
+      texts.push(data.text.trim());
+    }
+    await worker.terminate();
+    return texts.join('\n\n');
+  }
+
+  // ---- PDF handling ----
+  function reconstructTextLines(content) {
+    const items = content.items;
+    const lines = [];
+    let currentLine = [];
+    let lastY = null;
+    const yTolerance = 3;
+    items.forEach(item => {
+      const y = item.transform[5];
+      if (lastY === null || Math.abs(y - lastY) > yTolerance) {
+        if (currentLine.length) lines.push(currentLine.join(' '));
+        currentLine = [item.str];
+      } else {
+        currentLine.push(item.str);
+      }
+      lastY = y;
+    });
+    if (currentLine.length) lines.push(currentLine.join(' '));
+    return lines.filter(l => l.trim());
+  }
+
+  async function runPdfImport(file, onProgress) {
+    await ensurePdfJs();
+    const buf = await file.arrayBuffer();
+    const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+    const n = pdf.numPages;
+
+    const textPerPage = [];
+    let hasRealText = false;
+    for (let p = 1; p <= n; p++) {
+      onProgress && onProgress({ status: `PDFのテキストを確認中 (${p}/${n})`, progress: 0 });
+      const page = await pdf.getPage(p);
+      const content = await page.getTextContent();
+      const lines = reconstructTextLines(content);
+      if (lines.length) hasRealText = true;
+      textPerPage.push(lines.join('\n'));
+    }
+
+    if (hasRealText) {
+      return textPerPage.filter(Boolean).join('\n');
+    }
+
+    // スキャンPDF(画像のみ)の場合は各ページを画像化してOCR
+    await ensureTesseract();
+    const worker = await Tesseract.createWorker('spa+eng', 1, { logger: onProgress });
+    const texts = [];
+    for (let p = 1; p <= n; p++) {
+      onProgress && onProgress({ status: `ページ ${p}/${n} を画像化して読み取り中`, progress: 0 });
+      const page = await pdf.getPage(p);
+      const viewport = page.getViewport({ scale: 2 });
+      const pageCanvas = document.createElement('canvas');
+      pageCanvas.width = viewport.width;
+      pageCanvas.height = viewport.height;
+      await page.render({ canvasContext: pageCanvas.getContext('2d'), viewport }).promise;
+      const { canvas: processed } = buildProcessedCanvas(pageCanvas, { rotationDeg: 0, upscale: false, binarize: true, threshold: 'auto' });
+      const { data } = await worker.recognize(processed);
+      texts.push(data.text.trim());
+    }
+    await worker.terminate();
+    return texts.join('\n\n');
+  }
+
+  // ---- photo / PDF modal ----
+  const photoModalOverlay = document.getElementById('photoModalOverlay');
+  const photoInput = document.getElementById('photoInput');
+  const fileTypeHint = document.getElementById('fileTypeHint');
+  const ocrPreview = document.getElementById('ocrPreview');
+  const ocrControls = document.getElementById('ocrControls');
+  const rotateLeftBtn = document.getElementById('rotateLeftBtn');
+  const rotateRightBtn = document.getElementById('rotateRightBtn');
+  const binarizeCheckbox = document.getElementById('binarizeCheckbox');
+  const upscaleCheckbox = document.getElementById('upscaleCheckbox');
+  const thresholdSlider = document.getElementById('thresholdSlider');
+  const thresholdValueLabel = document.getElementById('thresholdValueLabel');
+  const autoThresholdBtn = document.getElementById('autoThresholdBtn');
+  const psmSelect = document.getElementById('psmSelect');
+  const runOcrBtn = document.getElementById('runOcrBtn');
+  const ocrStatus = document.getElementById('ocrStatus');
+  const progressBar = document.getElementById('progressBar');
+  const progressBarFill = document.getElementById('progressBarFill');
+  const parseSection = document.getElementById('parseSection');
+  const ocrTextArea = document.getElementById('ocrTextArea');
+  const parseTableBody = document.getElementById('parseTableBody');
+  const importParsedBtn = document.getElementById('importParsedBtn');
+
+  let parsedRows = [];
+  let selectedMode = null; // 'image' | 'pdf'
+  let selectedPdfFile = null;
+  let originalImageEl = null;
+  let rotationDeg = 0;
+  let manualThreshold = null; // null = auto
+  let lastProcessedCanvas = null;
+
+  function resetPhotoModalState() {
+    photoInput.value = '';
+    fileTypeHint.textContent = '';
+    ocrPreview.innerHTML = '';
+    ocrControls.style.display = 'none';
+    ocrStatus.textContent = '';
+    progressBar.style.display = 'none';
+    parseSection.style.display = 'none';
+    importParsedBtn.style.display = 'none';
+    runOcrBtn.disabled = true;
+    selectedMode = null;
+    selectedPdfFile = null;
+    originalImageEl = null;
+    rotationDeg = 0;
+    manualThreshold = null;
+    lastProcessedCanvas = null;
+    thresholdSlider.value = 128;
+    thresholdValueLabel.textContent = '自動';
+  }
+
+  document.getElementById('openPhotoBtn').addEventListener('click', () => {
+    resetPhotoModalState();
+    photoModalOverlay.classList.add('open');
+    ensureTesseract().catch(() => {});
+  });
+
+  function updateImagePreview() {
+    if (!originalImageEl) return;
+    const { canvas, usedThreshold } = buildProcessedCanvas(originalImageEl, {
+      rotationDeg,
+      upscale: upscaleCheckbox.checked,
+      binarize: binarizeCheckbox.checked,
+      threshold: manualThreshold == null ? 'auto' : manualThreshold
+    });
+    ocrPreview.innerHTML = '';
+    ocrPreview.appendChild(canvas);
+    lastProcessedCanvas = canvas;
+    if (binarizeCheckbox.checked) {
+      thresholdValueLabel.textContent = manualThreshold == null ? `自動 (${usedThreshold})` : String(manualThreshold);
+    } else {
+      thresholdValueLabel.textContent = '-';
+    }
+  }
+
+  photoInput.addEventListener('change', () => {
+    const file = photoInput.files[0];
+    if (!file) return;
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+
+    ocrPreview.innerHTML = '';
+    ocrStatus.textContent = '';
+    parseSection.style.display = 'none';
+    importParsedBtn.style.display = 'none';
+    rotationDeg = 0;
+    manualThreshold = null;
+    thresholdSlider.value = 128;
+
+    if (isPdf) {
+      selectedMode = 'pdf';
+      selectedPdfFile = file;
+      originalImageEl = null;
+      ocrControls.style.display = 'none';
+      fileTypeHint.textContent = `PDFファイル: ${file.name}(テキストが埋め込まれていればそのまま抽出、スキャン画像のみの場合は自動でOCRします)`;
+      runOcrBtn.disabled = false;
+      ensurePdfJs().catch(() => {});
+    } else {
+      selectedMode = 'image';
+      selectedPdfFile = null;
+      fileTypeHint.textContent = '';
+      ocrControls.style.display = 'block';
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          originalImageEl = img;
+          updateImagePreview();
+          runOcrBtn.disabled = false;
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+  });
+
+  rotateLeftBtn.addEventListener('click', () => { rotationDeg = (rotationDeg - 90 + 360) % 360; updateImagePreview(); });
+  rotateRightBtn.addEventListener('click', () => { rotationDeg = (rotationDeg + 90) % 360; updateImagePreview(); });
+  binarizeCheckbox.addEventListener('change', updateImagePreview);
+  upscaleCheckbox.addEventListener('change', updateImagePreview);
+  thresholdSlider.addEventListener('input', () => {
+    manualThreshold = Number(thresholdSlider.value);
+    updateImagePreview();
+  });
+  autoThresholdBtn.addEventListener('click', () => {
+    manualThreshold = null;
+    updateImagePreview();
+  });
+
+  function onOcrProgress(m) {
+    if (m && m.status) {
+      const pct = typeof m.progress === 'number' ? ` ${(m.progress * 100).toFixed(0)}%` : '';
+      ocrStatus.textContent = m.status + pct;
+    }
+    if (m && typeof m.progress === 'number') {
+      progressBarFill.style.width = (m.progress * 100) + '%';
+    }
+  }
+
+  runOcrBtn.addEventListener('click', async () => {
+    if (!selectedMode) return;
+    runOcrBtn.disabled = true;
+    progressBar.style.display = 'block';
+    progressBarFill.style.width = '0%';
+    ocrStatus.textContent = '準備中...';
+    try {
+      let text;
+      if (selectedMode === 'pdf') {
+        text = await runPdfImport(selectedPdfFile, onOcrProgress);
+      } else {
+        if (!lastProcessedCanvas) updateImagePreview();
+        ocrStatus.textContent = '読み取り中... (初回はモデルのダウンロードで時間がかかります)';
+        text = await runOcrBatch([lastProcessedCanvas], {
+          psm: psmSelect.value || null,
+          onProgress: onOcrProgress
+        });
+      }
+      ocrTextArea.value = text;
+      ocrStatus.textContent = '読み取り完了。下のテキストを確認・修正してください。';
+      parseSection.style.display = 'block';
+      importParsedBtn.style.display = 'inline-block';
+      parseLines();
+    } catch (e) {
+      ocrStatus.textContent = '読み取りに失敗しました: ' + e.message;
+    } finally {
+      runOcrBtn.disabled = false;
+      progressBar.style.display = 'none';
+    }
+  });
+
   function parseLines() {
     const lines = ocrTextArea.value.split('\n').map(l => l.trim()).filter(Boolean);
     parsedRows = lines.map(line => {
       const [a, b] = splitLine(line);
       return { es: a, en: b };
     });
-    renderParseTable();
-  }
-
-  function renderParseTable() {
-    parseTableBody.innerHTML = '';
-    parsedRows.forEach((row, idx) => {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td><input type="text" value="${escapeHtml(row.es)}" data-idx="${idx}" data-field="es"></td>
-        <td><input type="text" value="${escapeHtml(row.en)}" data-idx="${idx}" data-field="en"></td>
-        <td><button class="row-del" data-idx="${idx}">✕</button></td>
-      `;
-      parseTableBody.appendChild(tr);
-    });
-    parseTableBody.querySelectorAll('input').forEach(input => {
-      input.addEventListener('input', () => {
-        const idx = Number(input.dataset.idx);
-        parsedRows[idx][input.dataset.field] = input.value;
-      });
-    });
-    parseTableBody.querySelectorAll('.row-del').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.idx);
-        parsedRows.splice(idx, 1);
-        renderParseTable();
-      });
-    });
+    renderParseTableInto(parsedRows, parseTableBody);
   }
 
   document.getElementById('reparseBtn').addEventListener('click', parseLines);
   document.getElementById('swapColsBtn').addEventListener('click', () => {
     parsedRows = parsedRows.map(r => ({ es: r.en, en: r.es }));
-    renderParseTable();
+    renderParseTableInto(parsedRows, parseTableBody);
   });
 
   importParsedBtn.addEventListener('click', () => {
@@ -676,6 +1057,139 @@
     saveWords();
     render();
     photoModalOverlay.classList.remove('open');
+  });
+
+  // ---- Anki import modal ----
+  const ankiModalOverlay = document.getElementById('ankiModalOverlay');
+  const ankiFileInput = document.getElementById('ankiFileInput');
+  const ankiStatus = document.getElementById('ankiStatus');
+  const ankiProgressBar = document.getElementById('ankiProgressBar');
+  const ankiProgressBarFill = document.getElementById('ankiProgressBarFill');
+  const ankiParseSection = document.getElementById('ankiParseSection');
+  const ankiParseTableBody = document.getElementById('ankiParseTableBody');
+  const ankiRowCountLabel = document.getElementById('ankiRowCountLabel');
+  const importAnkiParsedBtn = document.getElementById('importAnkiParsedBtn');
+  let ankiParsedRows = [];
+
+  document.getElementById('openAnkiBtn').addEventListener('click', () => {
+    ankiFileInput.value = '';
+    ankiStatus.textContent = '';
+    ankiProgressBar.style.display = 'none';
+    ankiParseSection.style.display = 'none';
+    importAnkiParsedBtn.style.display = 'none';
+    ankiParsedRows = [];
+    ankiModalOverlay.classList.add('open');
+  });
+
+  function stripAnkiField(s) {
+    if (!s) return '';
+    return String(s)
+      .replace(/\[sound:[^\]]+\]/g, '')
+      .replace(/\{\{c\d+::(.*?)(::.*?)?\}\}/g, '$1')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function parseAnkiPlainText(text) {
+    const lines = text.split(/\r?\n/).filter(l => l.trim() && !l.trim().startsWith('#'));
+    return lines.map(line => {
+      let parts = line.split('\t');
+      if (parts.length < 2) parts = line.split(',');
+      return {
+        es: stripAnkiField(parts[0] || ''),
+        en: stripAnkiField(parts[1] || '')
+      };
+    }).filter(r => r.es || r.en);
+  }
+
+  async function parseApkg(file, onProgress) {
+    onProgress && (onProgress.textContent = 'ファイルを展開中...');
+    await ensureJSZip();
+    await ensureSqlJs();
+    const buf = await file.arrayBuffer();
+    const zip = await window.JSZip.loadAsync(buf);
+    const dbFile = zip.file('collection.anki21') || zip.file('collection.anki2');
+    if (!dbFile) {
+      throw new Error('このAnkiパッケージの形式には対応していません。Ankiで「Notes in Plain Text (.txt)」として書き出し直してお試しください。');
+    }
+    const dbData = await dbFile.async('uint8array');
+    const SQL = await window.initSqlJs({
+      locateFile: f => `https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/${f}`
+    });
+    const db = new SQL.Database(dbData);
+    let rows = [];
+    try {
+      const res = db.exec('SELECT flds FROM notes');
+      if (res.length) {
+        rows = res[0].values.map(r => {
+          const flds = String(r[0]).split('\x1f');
+          return {
+            es: stripAnkiField(flds[0] || ''),
+            en: stripAnkiField(flds[1] || '')
+          };
+        }).filter(r => r.es || r.en);
+      }
+    } finally {
+      db.close();
+    }
+    return rows;
+  }
+
+  ankiFileInput.addEventListener('change', async () => {
+    const file = ankiFileInput.files[0];
+    if (!file) return;
+    ankiParseSection.style.display = 'none';
+    importAnkiParsedBtn.style.display = 'none';
+    ankiStatus.textContent = '読み込み中...';
+    ankiProgressBar.style.display = 'block';
+    ankiProgressBarFill.style.width = '50%';
+    try {
+      const isApkg = /\.apkg$/i.test(file.name);
+      if (isApkg) {
+        ankiParsedRows = await parseApkg(file, ankiStatus);
+      } else {
+        const text = await file.text();
+        ankiParsedRows = parseAnkiPlainText(text);
+      }
+      if (ankiParsedRows.length === 0) {
+        ankiStatus.textContent = '単語が見つかりませんでした。ファイルの中身を確認してください。';
+      } else {
+        ankiStatus.textContent = '読み込み完了。内容を確認してから登録してください。';
+        ankiRowCountLabel.textContent = `${ankiParsedRows.length}件見つかりました`;
+        ankiParseSection.style.display = 'block';
+        importAnkiParsedBtn.style.display = 'inline-block';
+        renderParseTableInto(ankiParsedRows, ankiParseTableBody);
+      }
+    } catch (e) {
+      ankiStatus.textContent = '読み込みに失敗しました: ' + e.message;
+    } finally {
+      ankiProgressBar.style.display = 'none';
+    }
+  });
+
+  document.getElementById('ankiSwapColsBtn').addEventListener('click', () => {
+    ankiParsedRows = ankiParsedRows.map(r => ({ es: r.en, en: r.es }));
+    renderParseTableInto(ankiParsedRows, ankiParseTableBody);
+  });
+
+  importAnkiParsedBtn.addEventListener('click', () => {
+    const valid = ankiParsedRows.filter(r => r.es.trim() || r.en.trim());
+    if (valid.length === 0) {
+      alert('登録できる行がありません。');
+      return;
+    }
+    valid.forEach(r => {
+      words.push({ id: uid(), es: r.es.trim(), en: r.en.trim(), createdAt: Date.now() });
+    });
+    saveWords();
+    render();
+    ankiModalOverlay.classList.remove('open');
   });
 
   render();
